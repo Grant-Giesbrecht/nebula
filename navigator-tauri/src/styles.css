@@ -1121,3 +1121,40 @@ table.pv-table td.pv-idx { color:var(--text-faint); }
 .pv-detail h4 { margin:0 0 4px; font-size:13px; }
 .pv-detail .pv-sub { color:var(--text-dim); margin-bottom:10px; }
 .pv-detail h5 { margin:12px 0 4px; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-faint); }
+
+/* validity status (nebula.validity): normal shows nothing; warning is
+   amber, error red, critical solid red so it reads louder than error. */
+.vchip { display:inline-flex; align-items:center; gap:4px; padding:1px 7px 1px 5px;
+         border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap;
+         cursor:pointer; user-select:none; }
+.vchip .vdot { width:7px; height:7px; border-radius:50%; background:currentColor; }
+.vchip.v0 { background:var(--miss-bg); color:var(--miss); cursor:default; }
+.vchip.v1 { background:var(--warn-bg); color:var(--warn); }
+.vchip.v2 { background:var(--err-bg); color:var(--err); }
+.vchip.v3 { background:var(--err); color:#fff; }
+.vchip.v3 .vdot { background:#fff; }
+.rowchips .vchip { font-size:9.5px; padding:1px 6px 1px 4px; }
+.rowchips .vchip .vdot { width:6px; height:6px; }
+.vname.v1 { color:var(--warn); font-weight:600; }
+.vname.v2, .vname.v3 { color:var(--err); font-weight:600; }
+.vname.v3 { text-decoration:underline wavy var(--err); text-underline-offset:3px; }
+.vdp { display:inline-flex; align-items:center; gap:6px; }
+.vdp .vreason { color:var(--text); }
+.vdp .dim { color:var(--text-faint); }
+.vhist-field { border-top:1px solid var(--border); padding-top:14px; margin-top:4px; }
+#validityReason { margin-top:8px; }
+.vtarget b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.vlevels { display:flex; flex-wrap:wrap; gap:8px; }
+.vseg { border:2px solid transparent; padding:3px 10px 3px 8px; font:inherit; font-size:12px;
+        font-weight:700; opacity:.55; cursor:pointer; }
+.vseg.v0 { cursor:pointer; }
+.vseg:hover { opacity:.85; }
+.vseg[aria-pressed="true"] { opacity:1; border-color:currentColor; }
+.vseg.v3[aria-pressed="true"] { border-color:var(--text); }
+.vhist { display:flex; flex-direction:column; gap:6px; min-height:34px; max-height:180px; overflow:auto;
+         background:var(--panel-2); border:1px solid var(--border); border-radius:8px; padding:8px 10px; }
+.vhist .none { font-size:12px; color:var(--text-faint); }
+.vh-row { display:grid; grid-template-columns:auto 1fr; column-gap:8px; row-gap:1px; align-items:baseline; }
+.vh-row .vchip { cursor:default; grid-row:span 2; align-self:start; }
+.vh-reason { font-size:12.5px; color:var(--text); white-space:pre-wrap; overflow-wrap:anywhere; }
+.vh-who { font-size:11px; color:var(--text-faint); grid-column:2; }

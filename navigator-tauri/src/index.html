@@ -473,6 +473,10 @@
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h6l2 2h8v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7z"/><line x1="12" y1="12" x2="12" y2="18"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
               Add to collection
             </button>
+            <button class="lbtn" id="validityBtn" title="Flag this data as warning / error / critical, or see its status history" disabled>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22V4"/><path d="M4 4h12l-2 4 2 4H4"/></svg>
+              Validity
+            </button>
             <button class="lbtn danger" id="delBtn" title="Move this artefact to the session's .trash/" disabled>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
               Delete
@@ -696,6 +700,33 @@
       <div class="dlg-actions">
         <button class="dbtn ghost" id="collCancel">Cancel</button>
         <button class="dbtn fill" id="collOk">Add</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="scrim" id="validityScrim">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="validityHead">
+      <div class="dlg-head" id="validityHead">Validity status</div>
+      <div class="dlg-body">
+        <div class="field">
+          <label id="validityTargetLabel">Artifact</label>
+          <div class="vtarget"><b id="validityTarget"></b></div>
+          <div class="bulk-list" id="validityFileList"></div>
+        </div>
+        <div class="field">
+          <label>New status update</label>
+          <div class="vlevels" id="validityLevels" role="group" aria-label="New status"></div>
+          <textarea class="notes-comment" id="validityReason" rows="3" placeholder="Reason"></textarea>
+        </div>
+        <div class="field vhist-field" id="validityHistoryField">
+          <label>History</label>
+          <div class="vhist" id="validityHistory"></div>
+        </div>
+        <div class="bulk-note" id="validityNote"></div>
+      </div>
+      <div class="dlg-actions">
+        <button class="dbtn ghost" id="validityCancel">Close</button>
+        <button class="dbtn fill" id="validityOk" disabled>Save edits</button>
       </div>
     </div>
   </div>

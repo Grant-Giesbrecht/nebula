@@ -311,6 +311,7 @@ src/nebula/
     uris.py       # minting and resolving fully-qualified nebula:// URIs
     archive_id.py # immutable archive ids: the durable half of a URI
     annotations.py # mutable user tags/comments (<session>/annotations.yaml)
+    validity.py   # append-only validity status history (<session>/validity.yaml)
     config.py     # per-archive settings (<archive>/archive.yaml)
     graph.py      # upstream()/downstream() provenance traversal, cross-archive aware
     cli.py        # `nebula` command-line tool
@@ -846,6 +847,46 @@ restoring that file from `.trash/`.
 Concurrency is intentionally simple: atomic write-then-replace, and
 last-write-wins between machines. Two people annotating the same session
 through a syncing folder at the same moment will lose one side's edit.
+
+## Validity status
+
+Sometimes a flaw turns up after the data are archived and cited. Deleting
+the files would break every URI in your notebook, and lose a record of what
+the failure looked like. Instead, flag them. Each artifact has one of four
+fixed levels:
+
+| Level | Meaning | Example |
+|---|---|---|
+| 0 `normal` | the default; no indicator shown | |
+| 1 `warning` | a caveat | "not sure this ran at the right temperature" |
+| 2 `error` | a known error, some data still usable | "first 3 points are wrong because of X" |
+| 3 `critical` | do not use | "wrong conditions recorded, true ones unknown" |
+
+Every change needs a reason. It is **appended** to `<session>/validity.yaml`
+with who made it and when, and nebula never rewrites or removes earlier
+entries. To clear a flag, set `normal` with a reason, and the old warning
+stays in the history. This file is kept apart from `annotations.yaml` on
+purpose: annotations are freely rewritten, and an audit trail should not be.
+Renaming a file carries its history with it.
+
+```
+nebula validity <archive> <run_id>                         # flagged files + history
+nebula validity <archive> <run_id> a.csv b.csv --set error --reason "..."
+nebula validity <archive> <run_id> --all --set warning     # prompts for the reason
+nebula validity <archive> --search "tag:rig-b date:2026-11-03" --set critical
+```
+
+Changing several files asks for confirmation first (`--yes` skips it, and is
+required when not running in a terminal). `nebula show` and `nebula search`
+print a `[WARNING]`/`[ERROR]`/`[CRITICAL]` badge and colour the filename.
+In searches, `validity:error` (or `validity:2`) matches on status, and
+`!validity:normal` finds everything flagged. A bare word like `error` does
+not match on status.
+
+In the Navigator, flagged files show a status chip ahead of their tags, and
+the filename is amber (warning) or red (error, critical). Click the chip, use
+the **Validity** button, or right-click a selection and choose **Set validity
+status…** to see the history or record a change for one file or many.
 
 ## Captured source code
 

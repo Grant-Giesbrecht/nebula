@@ -200,7 +200,7 @@ def _session_files(session_dir: Path) -> List[str]:
             continue
         if entry.name == SESSION_FILE or entry.name.endswith(SIDECAR_SUFFIX):
             continue
-        if entry.name == "annotations.yaml":
+        if entry.name in ("annotations.yaml", "validity.yaml"):
             continue
         out.append(entry.name)
     return out
@@ -566,7 +566,7 @@ def _copy_session(sp: SessionPlan, dest_root: Path, *, keep_id: bool,
         if sidecar.is_file():
             shutil.copy2(sidecar, target / sidecar.name)
 
-    for extra in (SESSION_FILE, "annotations.yaml"):
+    for extra in (SESSION_FILE, "annotations.yaml", "validity.yaml"):
         if (sp.path / extra).is_file():
             shutil.copy2(sp.path / extra, target / extra)
     return target

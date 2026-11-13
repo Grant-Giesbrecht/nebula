@@ -656,6 +656,10 @@ def rename_file(archive, run_id: str, filename: str, new_name: str, *,
     os.replace(target, dest)
     if sidecar.is_file():
         os.replace(sidecar, sidecar_path_for(dest))
+    # A validity flag belongs to the data, not its name: dropping it on
+    # rename would quietly make a 'critical' file look normal again.
+    from nebula import validity
+    validity.rename_artifact(session_dir, filename, new_name)
 
     updated = 0 if refs == "none" else _apply_rename_to_refs(plan["referrers"],
                                                              new_name)

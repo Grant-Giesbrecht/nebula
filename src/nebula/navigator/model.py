@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from nebula import annotations
+from nebula import annotations, validity
 from nebula.index import _iter_session_dirs
 from nebula.refs import Ref, format_ref
 from nebula.registry import get_registry, resolve_archive
@@ -96,6 +96,12 @@ class Item:
     # above, which was recorded at creation time and never changes.
     user_tags: List[str] = field(default_factory=list)
     user_comment: str = ""
+    # Validity status (nebula.validity): 0 normal .. 3 critical, from the
+    # latest entry of the artefact's append-only history.
+    validity: int = 0
+    validity_reason: str = ""
+    validity_by: str = ""
+    validity_at: str = ""
     # Duplicate grouping: `name` is what is on disk (raw-001.csv), while
     # `display_name` is what was asked for (raw.csv). position/total say
     # which write this was, so the view can show "2 of 3".
@@ -231,12 +237,14 @@ def list_items(session_dir, *, verify_checksums: bool = False) -> List[Item]:
     -- off by default since it can be slow on large data."""
     session_dir = Path(session_dir)
     notes = annotations.read_annotations(session_dir).get("artifacts") or {}
+    flags = validity.statuses(session_dir)
     artefacts: set = set()
     sidecar_bases: set = set()
     for entry in session_dir.iterdir():
         if not entry.is_file() or entry.name.startswith("."):
             continue
-        if entry.name in (SESSION_FILE, annotations.ANNOTATIONS_FILE):
+        if entry.name in (SESSION_FILE, annotations.ANNOTATIONS_FILE,
+                          validity.VALIDITY_FILE):
             continue
         if entry.name.endswith(SIDECAR_SUFFIX):
             sidecar_bases.add(entry.name[: -len(SIDECAR_SUFFIX)])
@@ -312,6 +320,10 @@ def list_items(session_dir, *, verify_checksums: bool = False) -> List[Item]:
             n_derived_from=n_derived,
             user_tags=list((notes.get(name) or {}).get("tags") or []),
             user_comment=(notes.get(name) or {}).get("comment") or "",
+            validity=(flags.get(name) or {}).get("level", 0),
+            validity_reason=(flags.get(name) or {}).get("reason", ""),
+            validity_by=(flags.get(name) or {}).get("by", ""),
+            validity_at=(flags.get(name) or {}).get("at", ""),
             original_name=original_name,
             position=(duplicate_index or 0) + 1,
         ))
@@ -1236,11 +1248,14 @@ FIELD_ALIASES = {
     "comment": "comments", "comments": "comments",
     "type": "type", "filetype": "type", "ext": "type", "extension": "type",
     "date": "date", "created": "date",
+    "validity": "validity", "valid": "validity",
 }
 
 #: Fields that are not text matches and so are never in the "search in"
-#: set: ``type`` (file extension) and ``date`` (a time range).
-_SPECIAL_FIELDS = ("type", "date")
+#: set: ``type`` (file extension), ``date`` (a time range) and
+#: ``validity`` (a fixed status -- a bare "error" should not match every
+#: flagged file, so it only applies when named: ``validity:error``).
+_SPECIAL_FIELDS = ("type", "date", "validity")
 
 
 class SearchSyntaxError(ValueError):
@@ -1699,6 +1714,8 @@ def search_items(
                     "comments": [it.user_comment, session_notes["comment"]],
                     "type": _ext_values(it.name),
                     "date": [_parse_timestamp(it.timestamp)],
+                    "validity": [validity.level_name(it.validity),
+                                 str(it.validity)],
                 }
                 if not _expr_matches(expr, field_values, fields):
                     continue

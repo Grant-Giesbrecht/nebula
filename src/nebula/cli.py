@@ -22,6 +22,8 @@ Usage:
     nebula asset commit <archive> <id> [-m ...] # save the current bytes as a version
     nebula asset history|policy|scan <archive> <id>
     nebula check <archive> [--no-checksums]     # integrity report (fsck), with fix hints
+    nebula validity <archive> <run_id> [file...] [--set LEVEL --reason R] [--all]
+    nebula validity <archive> --search QUERY --set LEVEL [--reason R] [--yes]
     nebula hold <archive> <run_id> [DURATION]   # e.g. 2h; omit to hold until Ctrl-C
     nebula release <archive> <run_id>           # (alias: close) clear a hold
     nebula upstream <archive> <run_id> <filename>
@@ -86,6 +88,8 @@ REUSE_SESSION_TOKEN = "S!"
 _URI_STYLE = "cyan bold"
 _RUNID_STYLE = "cyan bold"
 _TAG_STYLE = "cyan"
+#: Validity level -> terminal style. Normal gets none: no indicator at all.
+_VALIDITY_STYLE = {1: "orange bold", 2: "red bold", 3: "red bold"}
 _DIM_STYLE = "dim"
 _STATUS_STYLE = {"open": "green bold", "closed": "dim", "crashed": "red"}
 _HELD_STYLE = "yellow bold"
@@ -291,9 +295,18 @@ def _print_artifact_row(root, run_id, session_dir, a, conn, *,
         dirty_flag = " (dirty)" if a["dirty"] else ""
         commit_short = (a["commit_hash"] or "")[:8]
         prov = f"{a['repo'] or '-'}@{commit_short or '-'}{dirty_flag}"
+    from nebula import validity
+
+    flag = validity.current(session_dir, a["filename"])
     name_padded = f"{a['filename']:30}"
     bullet = paint(f"{number:>3}.", _DIM_STYLE, color) if number is not None else "  -"
-    print(f"{indent}{bullet} {paint(name_padded, 'bold', color)} {prov}")
+    name_style = _VALIDITY_STYLE.get(flag["level"], "bold")
+    badge = _validity_badge(flag["level"], color)
+    print(f"{indent}{bullet} {paint(name_padded, name_style, color)} "
+          f"{badge + ' ' if badge else ''}{prov}")
+    if flag["level"]:
+        print(f"{indent}    {paint('validity:', name_style, color)} {flag['reason']}"
+              + paint(f"  ({flag['by'] or '?'}, {flag['at'] or '?'})", _DIM_STYLE, color))
 
     derived = conn.execute(
         "SELECT ref_user, ref_archive, ref_archive_id, ref_session, "
@@ -987,6 +1000,168 @@ def cmd_annotate(args):
         print("  comment: (none)")
 
 
+def _validity_badge(level: int, color: bool) -> str:
+    """`[WARNING]`-style badge for a non-normal status; "" for normal."""
+    from nebula import validity
+
+    if not level:
+        return ""
+    return paint(f"[{validity.level_name(level).upper()}]",
+                 _VALIDITY_STYLE.get(level, ""), color)
+
+
+def _validity_name(name: str, level: int, color: bool) -> str:
+    """A filename coloured by validity (unchanged for normal)."""
+    return paint(name, _VALIDITY_STYLE.get(level, ""), color) if level else name
+
+
+def _print_validity_history(label: str, entries, color: bool) -> None:
+    from nebula import validity
+
+    cur = validity.current_from(entries)
+    badge = _validity_badge(cur["level"], color) or paint("normal", "green", color)
+    print(f"{_validity_name(label, cur['level'], color)}  {badge}")
+    if not entries:
+        print(paint("    (no status changes recorded)", _DIM_STYLE, color))
+        return
+    for e in entries:
+        name = paint(f"{e['status']:<8}", _VALIDITY_STYLE.get(e["level"], "green"), color)
+        who = paint(f"{e['at'] or '?'}  {e['by'] or '?'}", _DIM_STYLE, color)
+        print(f"    {who}  {name}  {e['reason']}")
+
+
+def cmd_validity(args):
+    """Show or change the validity status (normal/warning/error/critical) of
+    one or more artefacts. Changes are appended to a history that is never
+    rewritten, and each one needs a reason."""
+    from nebula import validity
+    from nebula._termui import is_interactive
+    from nebula.session import _find_session_dir
+
+    color = color_enabled(sys.stdout)
+    root, _ = _resolve_archive_cli(args.archive)
+
+    if args.level is not None:
+        try:
+            level = validity.parse_level(args.level)
+        except validity.ValidityError as e:
+            err(str(e))
+            sys.exit(2)
+
+    # -- collect targets: [(session_dir, run_id, filename), ...]
+    targets = []
+    if args.search is not None:
+        if args.run_id or args.files or args.all:
+            err("--search picks its own files; drop the session id / file names / --all")
+            sys.exit(2)
+        from nebula.navigator import model
+
+        try:
+            res = model.search_items(args.archive, args.search, limit=100000)
+        except model.SearchSyntaxError as e:
+            err(f"bad query: {e}")
+            sys.exit(1)
+        for h in res["items"]:
+            targets.append((Path(h["session_path"]), h["run_id"], h["item"].name))
+        if not targets:
+            print("no matches")
+            return
+    else:
+        if not args.run_id:
+            err("give a session id (and optionally file names), or --search QUERY")
+            sys.exit(2)
+        run_id = _run_id_for(root, args.run_id)
+        try:
+            session_dir = _find_session_dir(root, run_id)
+        except FileNotFoundError as e:
+            err(str(e))
+            sys.exit(1)
+        from nebula.navigator.model import list_items
+
+        present = [it.name for it in list_items(session_dir) if it.has_artifact]
+        if args.all:
+            if args.files:
+                err("--all already means every file in the session; drop the file names")
+                sys.exit(2)
+            names = present
+        elif args.files:
+            names = list(dict.fromkeys(args.files))
+            missing = [n for n in names if n not in present
+                       and n not in validity.tracked_files(session_dir)]
+            if missing:
+                err(f"not in {run_id}: {', '.join(missing)}")
+                sys.exit(1)
+        elif args.level is not None:
+            err("name the file(s) to change, or pass --all for every file in the session")
+            sys.exit(2)
+        else:
+            # Show mode with no files: everything in the session that has
+            # ever been flagged.
+            names = validity.tracked_files(session_dir)
+            if not names:
+                print(f"{run_id}: no validity changes recorded -- every file is normal")
+                return
+        targets = [(session_dir, run_id, n) for n in names]
+
+    # -- show
+    if args.level is None:
+        for session_dir, run_id, name in targets:
+            _print_validity_history(f"{run_id}/{name}",
+                                    validity.history(session_dir, name), color)
+        return
+
+    # -- change
+    reason = (args.reason or "").strip()
+    many = len(targets) > 1
+    if many or args.search is not None:
+        print(f"setting {_validity_badge(level, color) or 'normal'} on "
+              f"{len(targets)} file(s):")
+        for sdir, run_id, name in targets[:50]:
+            cur = validity.current(sdir, name)["level"]
+            print(f"    {_validity_name(f'{run_id}/{name}', cur, color)}"
+                  f"  {_validity_badge(cur, color)}")
+        if len(targets) > 50:
+            print(f"    ... and {len(targets) - 50} more")
+    if not reason:
+        if not is_interactive():
+            err("a reason is required: pass --reason \"...\"")
+            sys.exit(2)
+        print(paint(f"why is this {validity.level_name(level)}? "
+                    f"({validity.DESCRIPTIONS[level]})", _DIM_STYLE, color))
+        try:
+            reason = input("reason: ").strip()
+        except EOFError:
+            reason = ""
+        if not reason:
+            err("no reason given -- nothing changed")
+            sys.exit(1)
+    if (many or args.search is not None) and not args.yes:
+        if not is_interactive():
+            err("changing several files at once needs --yes when not run interactively")
+            sys.exit(2)
+        try:
+            answer = input(f"apply to {len(targets)} file(s)? [y/N] ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in ("y", "yes"):
+            print("nothing changed")
+            return
+
+    failed = 0
+    for session_dir, run_id, name in targets:
+        try:
+            validity.set_validity(session_dir, name, level, reason)
+        except (validity.ValidityError, OSError) as e:
+            failed += 1
+            err(f"{run_id}/{name}: {e}")
+            continue
+        print(f"{_validity_name(f'{run_id}/{name}', level, color)}  "
+              f"{_validity_badge(level, color) or paint('normal', 'green', color)}")
+    if failed:
+        err(f"{failed} of {len(targets)} file(s) could not be changed")
+        sys.exit(1)
+
+
 def cmd_gc(args):
     """Sweep captured source, and asset versions, that nothing references.
 
@@ -1445,15 +1620,20 @@ def cmd_search(args):
             "n_scanned": res["n_scanned"],
             "items": [{"run_id": h["run_id"], "filename": h["item"].name,
                        "session_path": h["session_path"],
-                       "tags": h["tags"]} for h in res["items"]],
+                       "tags": h["tags"],
+                       "validity": h["item"].validity} for h in res["items"]],
         }, indent=2))
         return
     hits = res["items"]
     if not hits:
         print("no matches")
+    color = color_enabled(sys.stdout)
     for h in hits:
         tag_str = ",".join(h["tags"]) if h["tags"] else "-"
-        print(f"{h['run_id']}/{h['item'].name}  [{tag_str}]")
+        lvl = h["item"].validity
+        badge = _validity_badge(lvl, color)
+        print(f"{_validity_name(h['run_id'] + '/' + h['item'].name, lvl, color)}  "
+              f"{badge + '  ' if badge else ''}[{tag_str}]")
     suffix = "+" if res["truncated"] else ""
     print(f"\n{len(hits)}{suffix} match(es) -- {res['n_scanned']} artefact(s) "
           f"scanned in {res['n_sessions']} session(s)")
@@ -2315,6 +2495,43 @@ def main(argv=None):
     p.add_argument("--rm-tags", metavar="T,T", help="remove user tags")
     p.add_argument("--comment", help="set the comment (empty string clears it)")
     p.set_defaults(func=cmd_annotate)
+
+    p = sub.add_parser(
+        "validity",
+        help="show or set a file's validity status (normal/warning/error/"
+             "critical), kept as a permanent history",
+        description="Show or change the validity status of artefacts -- a "
+                     "loud flag for data found to be flawed after the fact, "
+                     "so it stays findable but is never mistaken for good data. "
+                     "Levels: 0 normal (default), 1 warning (a caveat), "
+                     "2 error (known error, some data usable), 3 critical "
+                     "(do not use). Every change is appended to "
+                     "<session>/validity.yaml with who/when/why and is never "
+                     "removed; set 'normal' with a reason to clear a flag. "
+                     "With no --set, prints the status history.",
+        epilog="examples:\n"
+               "  nebula validity lab 0012                    # flagged files + history\n"
+               "  nebula validity lab 0012 sweep.csv --set error \\\n"
+               "      --reason 'first 3 points taken before warm-up'\n"
+               "  nebula validity lab 0012 --all --set warning   # prompts for a reason\n"
+               "  nebula validity lab --search 'tag:rig-b date:2026-11-03' --set critical",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("archive", help="registered archive nickname, or a literal path")
+    p.add_argument("run_id", nargs="?", type=_run_id_arg,
+                   help="session id -- S-26-0012, or 0012 for the current year")
+    p.add_argument("files", nargs="*", help="artifact filename(s)")
+    p.add_argument("--set", dest="level", metavar="LEVEL",
+                   help="new status: normal|warning|error|critical (or 0-3)")
+    p.add_argument("--reason", "-m",
+                   help="why (required; prompted for if omitted in a terminal)")
+    p.add_argument("--all", action="store_true",
+                   help="every file in the session")
+    p.add_argument("--search", metavar="QUERY",
+                   help="act on every file a search matches, across sessions "
+                        "(same grammar as `nebula search`)")
+    p.add_argument("--yes", "-y", action="store_true",
+                   help="don't ask before changing several files")
+    p.set_defaults(func=cmd_validity)
 
     p = sub.add_parser(
         "gc", help="delete captured source code nothing references",

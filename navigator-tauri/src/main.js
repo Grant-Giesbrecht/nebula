@@ -2856,7 +2856,7 @@ function listHTML() {
   const rows = shownItems.map((it, idx) => {
     const created = fmtCreated(it.timestamp);
     let r = `<tr data-i="${idx}" data-sc="0" class="${sameSel(idx, false) ? 'sel' : ''} ${isPicked(idx) ? 'multi' : ''}">
-      <td><div class="namecell">${fileGlyph(it, 20)}<span class="fname">${escapeHtml(it.name)}</span>${dupBadge(it)}${itemChips(it)}</div></td>
+      <td><div class="namecell">${fileGlyph(it, 20)}<span class="fname${validityClass(it)}">${escapeHtml(it.name)}</span>${dupBadge(it)}${itemChips(it)}</div></td>
       ${searchMode ? sessionCell(it) : ""}
       <td class="created">${created}</td>
       <td>${pill(it)}</td></tr>`;
@@ -2886,14 +2886,16 @@ function gridHTML() {
   if (!shownItems.length) return emptyItemsHTML();
   return `<div class="grid">${shownItems.map((it, idx) => `
     <div class="cell ${sameSel(idx, false) || isPicked(idx) ? 'sel' : ''}" data-i="${idx}" data-sc="0" title="${escapeHtml(it.detail)}">
-      ${fileGlyph(it, 54)}<span class="cname">${escapeHtml(it.name)}${dupBadge(it)}</span>${itemChips(it)}
+      ${fileGlyph(it, 54)}<span class="cname${validityClass(it)}">${escapeHtml(it.name)}${dupBadge(it)}</span>${itemChips(it)}
       ${searchMode ? `<span class="cell-sess">${escapeHtml(it.run_id)}</span>` : ""}</div>`).join("")}</div>`;
 }
 // The list shows the name that is actually on disk -- that is what you will
 // find in Finder, and what a ref has to name -- while the panels lead with
 // the name that was asked for. The badge carries the other half either way.
 function itemChips(it) {
-  const bits = [];
+  // Validity leads, and ignores the view options: a flag you can switch
+  // off is a flag someone will miss.
+  const bits = [validityChip(it)];
   if (viewCfg.itemTags) bits.push(tagChips(it.user_tags, "user"));
   if (viewCfg.itemComment) bits.push(commentMark(it.user_comment));
   const html = bits.filter(Boolean).join("");
@@ -2931,6 +2933,12 @@ function wireItems() {
       startItemDrag(ev);
     };
     el.onclick = (ev) => {
+      if (ev.target.closest && ev.target.closest("[data-validity]")) {
+        ev.stopPropagation();
+        if (!picked.includes(it)) selectItem(it, isSc);
+        openValidityDialog([it]);
+        return;
+      }
       const jump = ev.target.getAttribute && ev.target.getAttribute("data-jump");
       if (jump) {
         ev.stopPropagation();
@@ -3165,6 +3173,7 @@ function updateDetails() {
   $("resealBtn").disabled = !(hasArt && hasSc);
   $("adoptBtn").disabled = !(hasArt && !hasSc);
   $("delBtn").disabled = !it;
+  $("validityBtn").disabled = !it;
   if (!it) {
     $("detText").textContent = "Select an item to see its provenance.";
     $("detProv").innerHTML = "";
@@ -3187,6 +3196,9 @@ function updateDetails() {
     .map((ln, i) => (i === 0 ? `<span class="hl">${escapeHtml(ln)}</span>` : escapeHtml(ln)))
     .join("\n");
   $("detProv").innerHTML = provenanceLine(it);
+  $("detProv").querySelectorAll("[data-validity]").forEach((n) => {
+    n.onclick = (ev) => { ev.stopPropagation(); openValidityDialog([it]); };
+  });
   wireEntryPoint($("detProv"), it);
   $("addCollBtn").disabled = !selectedRef();
   refreshMembership();
@@ -3252,6 +3264,13 @@ function buildHTML(pb) {
 function provenanceLine(it) {
   const build = buildHTML(it);
   const bits = [];
+  if (it.validity) {
+    const who = [it.validity_by, fmtCreated(it.validity_at)].filter(Boolean).join(", ");
+    bits.push(`<span class="dp vdp v${it.validity}">${validityChip(it)}` +
+      `<span class="vreason">${escapeHtml(it.validity_reason || "")}</span>` +
+      (who ? ` <span class="dim">— ${escapeHtml(who)}</span>` : "") +
+      `</span>`);
+  }
   if (build) bits.push(`<span class="dp"><span class="dp-k">Built from</span>${build}</span>`);
   if (it.entry_point) {
     bits.push(`<span class="dp"><span class="dp-k">Entry point</span>` +
@@ -3706,6 +3725,8 @@ function showItemMenu(x, y) {
     ...collectionShortcuts(() => selectedRefs(), label),
     { label: "Bulk edit tags & comments…", disabled: !it,
       action: openBulkTagDialog },
+    { label: many ? `Set validity status (${picked.length} files)…` : "Validity status…",
+      disabled: !it, action: () => openValidityDialog(pickedItems()) },
     { label: "Export as a fragment…", disabled: !selectedRefs().length,
       action: () => exportSelection({ refs: selectedRefs(), label }) },
     { label: "Show relations", disabled: many || !it,
@@ -4956,6 +4977,171 @@ async function applyBulkTags(keepOpen) {
   } catch (e) {
     $("bulkTagNote").textContent = `${e}`;
     $("bulkTagNote").className = "bulk-note err";
+  }
+}
+
+
+// ---- validity status ----------------------------------------------------
+// A fixed four-level flag (nebula.validity) for data found to be flawed
+// after the fact. Normal shows nothing; anything else leads every row with
+// a chip and colours the filename, so a flagged file cannot pass for a good
+// one in a list or a search. Changes are appended to a history with a
+// required reason -- there is no "remove", only a new entry.
+const VALIDITY = [
+  { level: 0, name: "normal",   label: "Normal",   help: "No known problems" },
+  { level: 1, name: "warning",  label: "Warning",  help: "A caveat — something is uncertain" },
+  { level: 2, name: "error",    label: "Error",    help: "Known error — some data still usable" },
+  { level: 3, name: "critical", label: "Critical", help: "Do not use" },
+];
+
+function validityClass(it) {
+  const lvl = (it && it.validity) || 0;
+  return lvl ? ` vname v${lvl}` : "";
+}
+
+function validityChip(it) {
+  const lvl = (it && it.validity) || 0;
+  if (!lvl) return "";
+  const v = VALIDITY[lvl] || VALIDITY[3];
+  const tip = `${v.label}: ${it.validity_reason || "(no reason)"}`
+    + (it.validity_by ? ` — ${it.validity_by}` : "")
+    + (it.validity_at ? `, ${fmtCreated(it.validity_at)}` : "");
+  return `<span class="vchip v${lvl}" data-validity="${lvl}" title="${escapeHtml(tip)}">` +
+    `<span class="vdot"></span>${escapeHtml(v.label)}</span>`;
+}
+
+let validityItems = [];
+let validityLevel = null;
+
+function openValidityDialog(list) {
+  list = (list || []).filter((it) => it && it.name && bulkTagTarget(it).session_path);
+  if (!list.length) { toast("Select one or more files first."); return; }
+  validityItems = list;
+  validityLevel = null;
+  const single = list.length === 1;
+  $("validityTargetLabel").textContent = single ? "Artifact" : `Artifacts (${list.length})`;
+  $("validityTarget").textContent = single ? list[0].name : "";
+  $("validityTarget").title = $("validityTarget").textContent;
+  $("validityTarget").parentElement.style.display = single ? "" : "none";
+  renderValidityFileList();
+  $("validityFileList").style.display = single ? "none" : "";
+  $("validityHistoryField").style.display = single ? "" : "none";
+  $("validityHistory").innerHTML = "";
+  $("validityLevels").innerHTML = VALIDITY.map((v) =>
+    `<button type="button" class="vseg vchip v${v.level}" data-level="${v.level}"
+       title="${escapeHtml(v.help)}" aria-pressed="false"><span class="vdot"></span>${v.label}</button>`).join("");
+  resetValidityForm();
+  showDialog("validityScrim");
+  setTimeout(() => $("validityReason").focus(), 0);
+  if (single) loadValidityHistory(list[0]);
+}
+
+function renderValidityFileList() {
+  $("validityFileList").innerHTML = validityItems.map((it) => {
+    const t = bulkTagTarget(it);
+    const name = t.run_id && searchMode ? `${t.run_id}/${it.name}` : it.name;
+    return `<div class="f"><span class="${validityClass(it).trim()}">${escapeHtml(name)}</span> ${validityChip(it)}</div>`;
+  }).join("");
+}
+
+// The level and reason are a one-shot instruction: once saved they are in
+// the history, so the form clears rather than inviting a double submit.
+function resetValidityForm() {
+  validityLevel = null;
+  $("validityLevels").querySelectorAll("[data-level]").forEach((b) => {
+    b.setAttribute("aria-pressed", "false");
+    b.onclick = () => {
+      validityLevel = +b.dataset.level;
+      $("validityLevels").querySelectorAll("[data-level]").forEach((o) =>
+        o.setAttribute("aria-pressed", String(o === b)));
+      syncValidityOk();
+    };
+  });
+  $("validityReason").value = "";
+  $("validityNote").textContent = "";
+  $("validityNote").className = "bulk-note";
+  syncValidityOk();
+}
+
+async function loadValidityHistory(it) {
+  const t = bulkTagTarget(it);
+  try {
+    const res = await call("validity_history", { session_path: t.session_path, filename: t.filename });
+    if (validityItems[0] !== it) return;           // dialog moved on
+    const hist = (res.history || []).slice().reverse();
+    $("validityHistory").innerHTML = hist.map((e) => `<div class="vh-row">
+          ${validityChip({ validity: e.level, validity_reason: e.reason, validity_by: e.by, validity_at: e.at }) ||
+            `<span class="vchip v0"><span class="vdot"></span>Normal</span>`}
+          <span class="vh-reason">${escapeHtml(e.reason)}</span>
+          <span class="vh-who">${escapeHtml([e.by, fmtCreated(e.at)].filter(Boolean).join(" · "))}</span>
+        </div>`).join("");
+  } catch (e) {
+    $("validityHistory").innerHTML = `<span class="none">Could not read history: ${escapeHtml(String(e))}</span>`;
+  }
+}
+
+function syncValidityOk() {
+  const reason = $("validityReason").value.trim();
+  $("validityOk").disabled = validityLevel === null || !reason;
+  $("validityOk").textContent = validityItems.length > 1
+    ? `Save edits (${validityItems.length} files)` : "Save edits";
+}
+
+async function applyValidity() {
+  const reason = $("validityReason").value.trim();
+  if (validityLevel === null) { $("validityNote").textContent = "Pick a status."; $("validityNote").className = "bulk-note err"; return; }
+  if (!reason) { $("validityNote").textContent = "A reason is required."; $("validityNote").className = "bulk-note err"; return; }
+  try {
+    const res = await call("set_validity", {
+      targets: validityItems.map((it) => {
+        const t = bulkTagTarget(it);
+        return { session_path: t.session_path, filename: t.filename };
+      }),
+      level: validityLevel, reason,
+    });
+    if (res.error) {
+      $("validityNote").textContent = res.error;
+      $("validityNote").className = "bulk-note err";
+      return;
+    }
+    const byKey = {};
+    let okCount = 0, failCount = 0, firstErr = "";
+    for (const r of res.results) {
+      byKey[`${r.session_path} ${r.filename}`] = r;
+      if (r.ok) okCount++; else { failCount++; firstErr = firstErr || r.error; }
+    }
+    const applyTo = (it) => {
+      if (!it) return;
+      const sessionPath = it.session_path || (curSession && curSession.path);
+      const r = byKey[`${sessionPath} ${it.name}`];
+      if (r && r.ok) {
+        it.validity = r.level; it.validity_status = r.status;
+        it.validity_reason = r.reason; it.validity_by = r.by; it.validity_at = r.at;
+      }
+    };
+    validityItems.forEach(applyTo);
+    (items || []).forEach(applyTo);
+    if (selected) applyTo(selected);
+    picked.forEach(applyTo);
+    renderItemArea();
+    updateDetails();
+    for (const it of validityItems) {
+      const t = bulkTagTarget(it);
+      announceChange({ session_path: t.session_path, filename: t.filename });
+    }
+    if (failCount) {
+      $("validityNote").textContent = `Recorded on ${okCount} file(s); ${failCount} failed: ${firstErr}`;
+      $("validityNote").className = "bulk-note err";
+      return;
+    }
+    // Stay open: the saved entry shows up in the history (or the file
+    // list's chips) right away, and Close is one click when done.
+    resetValidityForm();
+    renderValidityFileList();
+    if (validityItems.length === 1) loadValidityHistory(validityItems[0]);
+  } catch (e) {
+    $("validityNote").textContent = `${e}`;
+    $("validityNote").className = "bulk-note err";
   }
 }
 
@@ -6389,6 +6575,11 @@ $("collNew").onchange = syncCollMode;
 $("collCancel").onclick = () => $("collScrim").classList.remove("show");
 $("collOk").onclick = doAddToCollection;
 $("collScrim").onclick = (e) => { if (e.target === $("collScrim")) $("collScrim").classList.remove("show"); };
+$("validityCancel").onclick = () => $("validityScrim").classList.remove("show");
+$("validityOk").onclick = applyValidity;
+$("validityReason").oninput = syncValidityOk;
+$("validityScrim").onclick = (e) => { if (e.target === $("validityScrim")) $("validityScrim").classList.remove("show"); };
+$("validityBtn").onclick = () => openValidityDialog(pickedItems());
 $("bulkTagCancel").onclick = () => $("bulkTagScrim").classList.remove("show");
 $("bulkTagApply").onclick = () => applyBulkTags(true);
 $("bulkTagOk").onclick = () => applyBulkTags(false);

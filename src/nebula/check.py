@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, List, Optional, Tuple
 
-from nebula import annotations
+from nebula import annotations, validity
 from nebula.registry import get_registry, resolve_archive
 from nebula.session import DATA_DIR, HOLD_FOREVER, _ID_RE, orphan_artifacts_in
 from nebula.sidecar import (
@@ -288,6 +288,18 @@ def check(
                     "annotations.yaml has notes for a file that is not in this session",
                     fix=(f"restore the file, or drop the entry from "
                          f"{session_dir / annotations.ANNOTATIONS_FILE}"),
+                    severity="info"))
+
+        # Same for validity history. Kept, never pruned: the log is an
+        # audit trail, and the file may come back from .trash.
+        for name in validity.tracked_files(session_dir):
+            if not (session_dir / name).is_file():
+                issues.append(CheckIssue(
+                    "validity_without_file", run_id, name,
+                    "validity.yaml has status history for a file that is not "
+                    "in this session",
+                    fix=("restore the file; the history is kept on purpose "
+                         "and is safe to leave"),
                     severity="info"))
 
         # Session-level related_runs.

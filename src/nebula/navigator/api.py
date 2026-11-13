@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from nebula import manual
+from nebula import validity as validity_mod
 from nebula.navigator import model, osutil
 
 PROTOCOL_VERSION = 1
@@ -79,6 +80,11 @@ def _item_to_dict(it: "model.Item") -> Dict[str, Any]:
         "n_derived_from": it.n_derived_from,
         "user_tags": list(it.user_tags),
         "user_comment": it.user_comment,
+        "validity": it.validity,
+        "validity_status": validity_mod.level_name(it.validity),
+        "validity_reason": it.validity_reason,
+        "validity_by": it.validity_by,
+        "validity_at": it.validity_at,
         "display_name": it.display_name,
         "original_name": it.original_name,
         "position": it.position,
@@ -481,6 +487,47 @@ def op_bulk_annotate(args: Dict[str, Any]) -> Dict[str, Any]:
             # One target's session having vanished (a stale search result,
             # a session that was just deleted in another window) must not
             # lose the edits already applied to every other target.
+            results.append({"session_path": session_path, "filename": filename,
+                            "ok": False, "error": str(e)})
+    return {"results": results}
+
+
+def op_validity_levels(args: Dict[str, Any]) -> Dict[str, Any]:
+    """The fixed status levels, so the GUI does not hard-code their text."""
+    return {"levels": [{"level": lvl, "status": name,
+                        "description": validity_mod.DESCRIPTIONS[lvl]}
+                       for lvl, name in validity_mod.LEVELS.items()]}
+
+
+def op_validity_history(args: Dict[str, Any]) -> Dict[str, Any]:
+    """One artefact's status history (oldest first) and current status."""
+    entries = validity_mod.history(args["session_path"], args["filename"])
+    return {"history": entries, "current": validity_mod.current_from(entries)}
+
+
+def op_set_validity(args: Dict[str, Any]) -> Dict[str, Any]:
+    """Record a validity status on one or more artefacts -- single-file
+    and batch edits are the same call. The level and reason are checked
+    once up front, so a bad one writes nothing; after that, failures are
+    per-target like bulk_annotate, so one vanished session cannot undo the
+    rest."""
+    try:
+        level = validity_mod.parse_level(args.get("level"))
+    except validity_mod.ValidityError as e:
+        return {"results": [], "error": str(e)}
+    reason = (args.get("reason") or "").strip()
+    if not reason:
+        return {"results": [], "error": "a reason is required when changing "
+                                         "validity status"}
+    results = []
+    for t in args.get("targets") or []:
+        session_path = t.get("session_path")
+        filename = t.get("filename")
+        try:
+            got = validity_mod.set_validity(session_path, filename, level, reason)
+            results.append({"session_path": session_path, "filename": filename,
+                            "ok": True, **got})
+        except (validity_mod.ValidityError, OSError) as e:
             results.append({"session_path": session_path, "filename": filename,
                             "ok": False, "error": str(e)})
     return {"results": results}
@@ -1082,6 +1129,9 @@ OPS = {
     "get_annotations": op_get_annotations,
     "set_annotation": op_set_annotation,
     "bulk_annotate": op_bulk_annotate,
+    "validity_levels": op_validity_levels,
+    "validity_history": op_validity_history,
+    "set_validity": op_set_validity,
     "entry_point_link": op_entry_point_link,
     "open_url": op_open_url,
     "importable_sessions": op_importable_sessions,

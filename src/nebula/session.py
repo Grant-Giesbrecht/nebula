@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from nebula.annotations import ANNOTATIONS_FILE
+from nebula.validity import VALIDITY_FILE
 from nebula.refs import (Ref, URI_SCHEME, format_ref, parse_ref,
                          SESSION_PREFIX)
 from nebula.registry import Registry, resolve_archive
@@ -432,7 +433,7 @@ def _allocate_new_id(archive_root: Path, year: int, prefix: str = SESSION_PREFIX
 
 def orphan_artifacts_in(session_dir: Path) -> List[Path]:
     """Artifact files in a session folder that have no sidecar. Excludes
-    session.yaml, annotations.yaml, the sidecars themselves, hidden files
+    session.yaml, annotations.yaml, validity.yaml, the sidecars themselves, hidden files
     (including temp files left by an interrupted atomic write), and
     subdirectories."""
     orphans = []
@@ -442,7 +443,7 @@ def orphan_artifacts_in(session_dir: Path) -> List[Path]:
         name = entry.name
         if name.startswith("."):
             continue
-        if name in (SESSION_FILE, ANNOTATIONS_FILE) or name.endswith(SIDECAR_SUFFIX):
+        if name in (SESSION_FILE, ANNOTATIONS_FILE, VALIDITY_FILE) or name.endswith(SIDECAR_SUFFIX):
             continue
         if not sidecar_path_for(entry).exists():
             orphans.append(entry)
