@@ -38,6 +38,11 @@
     "icon": [
       "icons/nebula.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "wix": {
+        "fipsCompliant": true
+      }
+    }
   }
 }
