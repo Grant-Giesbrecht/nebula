@@ -1,0 +1,19 @@
+description = "Mimic nebula console colors: 'saved' green, filename cyan"
+type = "regex"
+
+# Each pattern can style the whole match (style = ...) and/or each capture group
+# (styles = [group1, group2, ...], or a table keyed by group number/name). "" skips a group.
+# Patterns are multiline by default, so ^ and $ match at line starts/ends.
+[[patterns]]
+regex = '^(saved) (\S.*?)[ \t]*$'
+styles = ["#4caf50", "#00bcd4"]
+
+# Example: dim the field labels too (uncomment to enable)
+# [[patterns]]
+# regex = '^[ \t]+(uri|path|size|session|tags):'
+# styles = ["#9e9e9e"]
+
+[[examples]]
+input = "saved run 3.png\n  tags:  a"
+output = '''<span style="color: #4caf50;">saved</span> <span style="color: #00bcd4;">run 3.png</span>
+  tags:  a'''

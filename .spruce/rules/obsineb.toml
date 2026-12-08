@@ -1,0 +1,10 @@
+description = "Nebula save log -> colored, collapsible HTML for Obsidian"
+type = "chain"
+
+# A step can be a rule name, or a table that also passes variables to that rule.
+# Command-line values still win: spruce obsineb -s title="Port 3 saves" -c
+rules = [
+	{ rule = "console_html", vars = { title = "Nebula archive import details (click to expand)", summary_color = "#FFD700"} },
+	"autolink",
+	"nebula_saved",
+]
