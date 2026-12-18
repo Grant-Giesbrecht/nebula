@@ -1,7 +1,35 @@
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
 *.egg-info/
 .pytest_cache/
+.venv/
+venv/
+
+# Python build products
+build/
+dist/
+*.egg
+*.whl
+*.spec
+
+# Generated index
 index.db
 index.db.tmp
-navigator-tauri/src-tauri/binaries/nebula-bridge-aarch64-apple-darwin
+
+# Navigator (Tauri) build products
+node_modules/
+navigator-tauri/build/
+navigator-tauri/dist/
+navigator-tauri/sidecar/build/
+navigator-tauri/sidecar/dist/
+navigator-tauri/src-tauri/target/
+navigator-tauri/src-tauri/gen/
+navigator-tauri/src-tauri/binaries/nebula-bridge-*
+
+# Compiled binaries
+*.exe
+*.dll
+*.dmg
+*.msi
+*.app
